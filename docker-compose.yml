@@ -1,0 +1,76 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-edusphere}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-edusphere_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-edusphere}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - edusphere-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edusphere"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - edusphere-internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    env_file: .env.example
+    environment:
+      DATABASE_URL: postgresql://edusphere:edusphere_dev_pass@postgres:5432/edusphere?schema=public
+      REDIS_URL: redis://redis:6379
+      PYTHON_SERVICE_URL: http://python-service:8000
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - edusphere-internal
+      - edusphere-public
+
+  python-service:
+    build: ./python-service
+    env_file: .env.example
+    ports:
+      - "8000:8000"
+    networks:
+      - edusphere-internal
+
+  frontend:
+    build: ./frontend
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks:
+      - edusphere-public
+
+volumes:
+  pgdata:
+
+networks:
+  edusphere-internal:
+    driver: bridge
+  edusphere-public:
+    driver: bridge

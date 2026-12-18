@@ -1,0 +1,47 @@
+services:
+  - type: web
+    name: edusphere-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm ci && npx prisma generate && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: DATABASE_URL
+        fromDatabase:
+          name: edusphere-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: edusphere-redis
+          property: connectionString
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: PYTHON_SERVICE_URL
+        value: https://edusphere-python.onrender.com
+      - key: AI_PROVIDER
+        value: mock
+
+  - type: web
+    name: edusphere-python
+    runtime: python
+    rootDir: python-service
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+
+  - type: redis
+    name: edusphere-redis
+    ipAllowList: []
+
+databases:
+  - name: edusphere-db
+    databaseName: edusphere
+    user: edusphere

@@ -1,0 +1,362 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  LEARNER
+  INSTRUCTOR
+  COURSE_AUTHOR
+  ASSESSOR
+  ADMIN
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  COMPLETED
+  DROPPED
+  PENDING_PAYMENT
+}
+
+enum GradingState {
+  PENDING
+  IN_REVIEW
+  GRADED
+  RE_EVALUATION_REQUESTED
+  RE_EVALUATED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  role         Role     @default(LEARNER)
+  tenantId     String   @default("default-tenant")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshTokens      RefreshToken[]
+  instructedCourses  Course[]            @relation("InstructorCourses")
+  authoredCourses    Course[]            @relation("AuthorCourses")
+  enrollments        Enrollment[]
+  lessonProgress     LessonProgress[]
+  assessmentAttempts AssessmentAttempt[]
+  submissions        Submission[]
+  gradedSubmissions  Submission[]        @relation("AssessorSubmissions")
+  certificates       Certificate[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+
+  @@index([role])
+  @@index([tenantId])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Course {
+  id           String       @id @default(uuid())
+  title        String
+  slug         String       @unique
+  description  String
+  status       CourseStatus @default(DRAFT)
+  priceCents   Int          @default(0)
+  version      Int          @default(1)
+  tenantId     String       @default("default-tenant")
+  instructorId String
+  instructor   User         @relation("InstructorCourses", fields: [instructorId], references: [id])
+  authorId     String
+  author       User         @relation("AuthorCourses", fields: [authorId], references: [id])
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  topics              Topic[]
+  prerequisites       CoursePrerequisite[] @relation("CoursePrereqs")
+  requiredBy          CoursePrerequisite[] @relation("PrereqForCourse")
+  enrollments         Enrollment[]
+  assessments         Assessment[]
+  assignments         Assignment[]
+  certificates        Certificate[]
+  courseChangeHistory CourseChangeHistory[]
+
+  @@index([status])
+  @@index([instructorId])
+  @@index([tenantId])
+}
+
+model CoursePrerequisite {
+  id                   String @id @default(uuid())
+  courseId             String
+  course               Course @relation("CoursePrereqs", fields: [courseId], references: [id], onDelete: Cascade)
+  prerequisiteCourseId String
+  prerequisiteCourse   Course @relation("PrereqForCourse", fields: [prerequisiteCourseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, prerequisiteCourseId])
+}
+
+model CourseChangeHistory {
+  id        String   @id @default(uuid())
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  version   Int
+  changedBy String
+  summary   String
+  createdAt DateTime @default(now())
+
+  @@index([courseId])
+}
+
+model Topic {
+  id         String   @id @default(uuid())
+  courseId   String
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title      String
+  orderIndex Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  lessons Lesson[]
+
+  @@unique([courseId, orderIndex])
+  @@index([courseId])
+}
+
+model Lesson {
+  id           String   @id @default(uuid())
+  topicId      String
+  topic        Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  title        String
+  content      String
+  videoUrl     String?
+  orderIndex   Int
+  durationMins Int      @default(15)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  progress LessonProgress[]
+
+  @@unique([topicId, orderIndex])
+  @@index([topicId])
+}
+
+model Enrollment {
+  id               String           @id @default(uuid())
+  userId           String
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId         String
+  course           Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  status           EnrollmentStatus @default(ACTIVE)
+  paymentReference String?
+  enrolledAt       DateTime         @default(now())
+  completedAt      DateTime?
+
+  @@unique([userId, courseId])
+  @@index([courseId])
+}
+
+model LessonProgress {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonId    String
+  lesson      Lesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userId, lessonId])
+  @@index([userId])
+}
+
+model Assessment {
+  id           String    @id @default(uuid())
+  courseId     String
+  course       Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title        String
+  maxAttempts  Int       @default(3)
+  passingScore Float     @default(70)
+  dueDate      DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  versions AssessmentVersion[]
+  attempts AssessmentAttempt[]
+
+  @@index([courseId])
+}
+
+model AssessmentVersion {
+  id           String   @id @default(uuid())
+  assessmentId String
+  assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  version      Int
+  questions    Json
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  attempts AssessmentAttempt[]
+
+  @@unique([assessmentId, version])
+}
+
+model AssessmentAttempt {
+  id                  String            @id @default(uuid())
+  assessmentId        String
+  assessment          Assessment        @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  assessmentVersionId String
+  assessmentVersion   AssessmentVersion @relation(fields: [assessmentVersionId], references: [id])
+  userId              String
+  user                User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  attemptNumber       Int
+  answers             Json
+  score               Float?
+  passed              Boolean?
+  idempotencyKey      String?           @unique
+  submittedAt         DateTime          @default(now())
+
+  @@unique([assessmentId, userId, attemptNumber])
+  @@index([userId])
+}
+
+model Assignment {
+  id          String    @id @default(uuid())
+  courseId    String
+  course      Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title       String
+  description String
+  rubric      Json
+  dueDate     DateTime?
+  createdAt   DateTime  @default(now())
+
+  submissions Submission[]
+
+  @@index([courseId])
+}
+
+model Submission {
+  id             String       @id @default(uuid())
+  assignmentId   String
+  assignment     Assignment   @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentUrl     String?
+  textContent    String?
+  gradingState   GradingState @default(PENDING)
+  totalScore     Float?
+  feedback       String?
+  assessorId     String?
+  assessor       User?        @relation("AssessorSubmissions", fields: [assessorId], references: [id])
+  idempotencyKey String?      @unique
+  submittedAt    DateTime     @default(now())
+  gradedAt       DateTime?
+
+  rubricScores RubricScore[]
+
+  @@unique([assignmentId, userId])
+  @@index([gradingState])
+}
+
+model RubricScore {
+  id           String     @id @default(uuid())
+  submissionId String
+  submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  criterion    String
+  maxPoints    Float
+  awardedPoints Float
+  comment      String?
+
+  @@index([submissionId])
+}
+
+model Certificate {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId        String
+  course          Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  certificateCode String   @unique
+  issuedAt        DateTime @default(now())
+
+  @@unique([userId, courseId])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id])
+  action      String
+  resource    String
+  resourceId  String?
+  details     Json?
+  correlationId String?
+  createdAt   DateTime @default(now())
+
+  @@index([action])
+  @@index([userId])
+}
+
+model DocumentChunk {
+  id               String    @id @default(uuid())
+  tenantId         String    @default("default-tenant")
+  sourceType       String
+  sourceId         String
+  title            String
+  content          String
+  embedding        Float[]
+  embeddingVersion String    @default("v1-deterministic")
+  accessRoles      String[]
+  retentionDays    Int       @default(365)
+  deletedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([tenantId, sourceType, sourceId])
+}
+
+model AiRequestLog {
+  id            String   @id @default(uuid())
+  correlationId String   @unique
+  userId        String
+  promptVersion String
+  provider      String
+  model         String
+  status        String
+  latencyMs     Int
+  tokenUsage    Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+}
