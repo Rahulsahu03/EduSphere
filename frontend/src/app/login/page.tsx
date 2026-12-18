@@ -20,7 +20,8 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
+  const rawApiUrl = process.env.NEXT_PUBLIC_API_URL;
+  const apiUrl = rawApiUrl && !rawApiUrl.includes('<') ? rawApiUrl : '/api/v1';
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
