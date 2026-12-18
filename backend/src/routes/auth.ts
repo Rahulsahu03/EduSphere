@@ -75,8 +75,9 @@ const DEMO_USERS: Record<string, { id: string; email: string; fullName: string; 
 router.post('/login', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const data = loginSchema.parse(req.body);
-    try {
-      const user = await prisma.user.findUnique({ where: { email: data.email } });
+    if (process.env.DATABASE_URL) {
+      try {
+        const user = await prisma.user.findUnique({ where: { email: data.email } });
       if (!user || !user.isActive) {
         throw new AppError('Invalid credentials', 401, 'INVALID_CREDENTIALS');
       }
@@ -109,21 +110,22 @@ router.post('/login', async (req: Request, res: Response, next: NextFunction) =>
           tenantId: user.tenantId,
         },
       });
-    } catch (dbErr) {
-      if (dbErr instanceof AppError) throw dbErr;
-      // Fallback for local demo when PostgreSQL is not running
-      const demoUser = DEMO_USERS[data.email.toLowerCase()];
-      if (demoUser && data.password === 'Password123!') {
-        const accessToken = signAccessToken(demoUser);
-        return res.json({
-          accessToken,
-          refreshToken: crypto.randomBytes(40).toString('hex'),
-          user: demoUser,
-          mode: 'demo-fallback',
-        });
+      } catch (dbErr) {
+        if (dbErr instanceof AppError) throw dbErr;
       }
-      throw new AppError('Database unavailable and credentials do not match demo accounts', 503, 'DB_UNAVAILABLE');
     }
+    // Fallback for local/Vercel demo when PostgreSQL is not configured
+    const demoUser = DEMO_USERS[data.email.toLowerCase()];
+    if (demoUser && data.password === 'Password123!') {
+      const accessToken = signAccessToken(demoUser);
+      return res.json({
+        accessToken,
+        refreshToken: crypto.randomBytes(40).toString('hex'),
+        user: demoUser,
+        mode: 'demo-fallback',
+      });
+    }
+    throw new AppError('Invalid credentials or database unavailable', 401, 'INVALID_CREDENTIALS');
   } catch (err) {
     next(err);
   }
