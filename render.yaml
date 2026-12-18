@@ -2,6 +2,7 @@ services:
   - type: web
     name: edusphere-backend
     runtime: node
+    plan: free
     rootDir: backend
     buildCommand: npm ci && npx prisma generate && npm run build
     startCommand: npm start
@@ -15,11 +16,6 @@ services:
         fromDatabase:
           name: edusphere-db
           property: connectionString
-      - key: REDIS_URL
-        fromService:
-          type: redis
-          name: edusphere-redis
-          property: connectionString
       - key: JWT_ACCESS_SECRET
         generateValue: true
       - key: JWT_REFRESH_SECRET
@@ -32,16 +28,14 @@ services:
   - type: web
     name: edusphere-python
     runtime: python
+    plan: free
     rootDir: python-service
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
 
-  - type: redis
-    name: edusphere-redis
-    ipAllowList: []
-
 databases:
   - name: edusphere-db
+    plan: free
     databaseName: edusphere
     user: edusphere
